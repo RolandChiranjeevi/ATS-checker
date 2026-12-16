@@ -130,3 +130,10 @@ def test_generic_adjectives_are_not_keywords():
     keywords = terms(extract_job_keywords(ad))
     assert not keywords & {"clear", "analytical", "qualifications"}
     assert "selenium" in keywords
+
+
+def test_words_of_one_concept_are_reported_once():
+    ad = "Requirements\n- Testing\n- Test\n- Tester\n"
+    analysis = analyze_keywords("test testing " * 9, ad)
+    assert len(analysis.found) == 1
+    assert [k.cv_count for k in analysis.frequent] == [18]

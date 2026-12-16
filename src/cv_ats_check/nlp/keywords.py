@@ -323,14 +323,20 @@ def _count_group(raw: list[str], keys: list[str], group: _AliasGroup) -> int:
     return total
 
 
-def count_with_aliases(raw: list[str], keys: list[str], needle: tuple[str, ...]) -> int:
-    """Count ``needle`` in the CV, including every equivalent variant (sv/en) of its group."""
-    literal = count_sequence(keys, needle)
+def _groups_for(needle: tuple[str, ...]) -> list[_AliasGroup]:
+    """The alias groups a job-ad keyword belongs to, by exact variant or inflected stem."""
     groups = list(_ALIAS_INDEX.get(needle, ()))
-    if len(needle) == 1:  # a single word may also belong to a group through an inflected stem
+    if len(needle) == 1:
         for stem_, group in _INFLECT_INDEX:
             if _inflects(needle[0], stem_) and not any(group is g for g in groups):
                 groups.append(group)
+    return groups
+
+
+def count_with_aliases(raw: list[str], keys: list[str], needle: tuple[str, ...]) -> int:
+    """Count ``needle`` in the CV, including every equivalent variant (sv/en) of its group."""
+    literal = count_sequence(keys, needle)
+    groups = _groups_for(needle)
     if not groups:
         return literal
     return max(literal, sum(_count_group(raw, keys, group) for group in groups))
@@ -452,16 +458,22 @@ def extract_job_keywords(job_text: str, max_keywords: int = MAX_KEYWORDS) -> lis
             return "must"
         return "nice" if count_sequence(nice_keys, key) else "general"
 
-    return [
-        Keyword(
-            term=surface[key],
-            keys=key,
-            job_count=counts[key],
-            is_tech=key in tech_keys,
-            tier=tier_of(key),
-        )
-        for _, key in kept[:max_keywords]
-    ]
+    # "test" and "testing" share one alias group and one count: keep the highest ranked.
+    concepts: dict[tuple, Keyword] = {}
+    for _, key in kept:
+        concept = tuple(map(id, _groups_for(key))) or key
+        tier = tier_of(key)
+        if concept not in concepts:
+            concepts[concept] = Keyword(
+                term=surface[key],
+                keys=key,
+                job_count=counts[key],
+                is_tech=key in tech_keys,
+                tier=tier,
+            )
+        elif TIER_WEIGHTS[tier] > TIER_WEIGHTS[concepts[concept].tier]:
+            concepts[concept] = replace(concepts[concept], tier=tier)
+    return list(concepts.values())[:max_keywords]
 
 
 def analyze_keywords(cv_text: str, job_text: str) -> KeywordAnalysis:
